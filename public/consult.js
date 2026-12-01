@@ -7,7 +7,7 @@
 // still to come, or when you press "Not needed". Everything shown is drawn as plain text. Loaded after app.js (shares its helpers). If anything here fails, the inbox works as before.
 window.CONSULT = (() => {
   const M = window.ConsultModel;
-  const C = { booked: null, unsub: null, filter: false, busy: false, error: '', openMsgs: false };
+  const C = { booked: null, unsub: null, filter: false, busy: false, error: '', openFor: null };          // openFor: the customer whose Details are open (every other customer's card starts closed)
   const today = () => dayKey(new Date());
   const reqOf = (conv) => M.requestOf(conv, C.booked, today());
   const has = (conv) => !!reqOf(conv);
@@ -30,25 +30,34 @@ window.CONSULT = (() => {
     badge.hidden = !n; badge.textContent = n > 9 ? '9+' : n;
     drawCard();
   }
+  // MINIMAL (27 Nov 2026): a request is one short block: what they asked for (their preferred days and times, two lines at most), Book appointment, Not needed and a "More" link. Everything else (since when, the
+  // project and place, their own words, the latest messages, the reassurance that nothing is booked) is behind "More", closed until asked for. On a phone it is about 100px tall instead of up to 42% of the screen.
   function drawCard() {
     const box = $('consult-card'), conv = S.selected ? S.convs.find((c) => c.id === S.selected) : null, r = conv ? reqOf(conv) : null;
     if (!r) { box.hidden = true; box.replaceChildren(); C.error = ''; return; }
-    const head = el('div', 'consult-head'); head.append(el('strong', '', 'Consultation request'), el('span', 'consult-state', 'Waiting for you to book'));
-    if (r.since) head.append(el('span', 'consult-meta', 'since ' + listTime(r.since)));
-    const pref = el('div', 'consult-pref');
-    if (r.noPreference) { pref.append(el('div', 'reply-label', 'Preferred days and times'), el('div', 'consult-pref-text', 'None given. They did not say when suits, so please get in touch to arrange a time.')); }
-    else { pref.append(el('div', 'reply-label', 'Preferred days and times'), el('div', 'consult-pref-text', r.text)); if (r.customerWords) pref.append(el('div', 'consult-meta', 'Their words: "' + r.customerWords + '"')); }
-    const facts = [conv.projectType, conv.location].filter(Boolean).join(' · ');
-    const rows = M.excerpt(S.msgs, 4), more = el('details', 'consult-msgs'); more.open = C.openMsgs;
-    const sum = el('summary', '', 'Latest messages'); sum.onclick = () => { C.openMsgs = !more.open; };         // remembered at the click, so a redraw (new message) keeps it open or closed
-    more.append(sum);
-    if (rows.length) for (const m of rows) more.append(el('div', 'consult-msg' + (m.mine ? ' mine' : ''), (m.mine ? 'You: ' : 'Customer: ') + m.text)); else more.append(el('div', 'consult-meta', 'No messages loaded yet.'));
-    const bar = el('div', 'consult-actions'), book = el('button', 'btn btn-primary btn-sm', 'Book appointment'), no = el('button', 'btn btn-ghost btn-sm', 'Not needed');
-    book.type = no.type = 'button'; book.disabled = !window.APPT || !APPT.openBook; no.disabled = C.busy;
+    const line = el('div', 'consult-line'); line.append(el('strong', 'consult-title', 'Consultation'), document.createTextNode(' '), el('span', 'consult-pref-text', r.noPreference ? 'no day or time given' : r.text));
+    const bar = el('div', 'consult-actions'), book = el('button', 'btn btn-primary btn-sm', 'Book appointment'), no = el('button', 'btn btn-ghost btn-sm', 'Not needed'), more = el('button', 'consult-more', C.openFor === r.phone ? 'Less' : 'More');
+    book.type = no.type = more.type = 'button'; book.disabled = !window.APPT || !APPT.openBook; no.disabled = C.busy;
+    const isOpen = C.openFor === r.phone; more.setAttribute('aria-expanded', String(isOpen)); more.setAttribute('aria-controls', 'consult-detail');
     book.onclick = () => { if (window.APPT && APPT.openBook) APPT.openBook(r.phone, r.bookOn, r.bookAt); };
     no.onclick = () => dismiss(r.phone);
-    bar.append(book, no);
-    box.replaceChildren(head, ...(facts ? [el('div', 'consult-meta', facts)] : []), pref, more, el('p', 'consult-note', 'Nothing is booked or confirmed yet. You choose the time; the customer hears nothing until you message them.'), ...(C.error ? [el('p', 'reply-err', C.error)] : []), bar);
+    more.onclick = () => { C.openFor = isOpen ? null : r.phone; drawCard(); };
+    bar.append(book, no, more);
+    const parts = [line, bar];
+    if (C.error) parts.splice(1, 0, el('p', 'reply-err', C.error));
+    if (isOpen) {
+      const d = el('div', 'consult-detail'); d.id = 'consult-detail';
+      const facts = [conv.projectType, conv.location].filter(Boolean).join(' · ');
+      d.append(el('div', 'consult-meta', 'Waiting for you to book' + (r.since ? ' since ' + listTime(r.since) : '')));
+      if (facts) d.append(el('div', 'consult-meta', facts));
+      d.append(el('div', 'reply-label', 'Preferred days and times'), el('div', 'consult-pref-text', r.noPreference ? 'None given. They did not say when suits, so please get in touch to arrange a time.' : r.text));
+      if (!r.noPreference && r.customerWords) d.append(el('div', 'consult-meta', 'Their words: "' + r.customerWords + '"'));
+      const rows = M.excerpt(S.msgs, 4), msgs = el('div', 'consult-msgs'); msgs.append(el('div', 'reply-label', 'Latest messages'));
+      if (rows.length) for (const m of rows) msgs.append(el('div', 'consult-msg' + (m.mine ? ' mine' : ''), (m.mine ? 'You: ' : 'Customer: ') + m.text)); else msgs.append(el('div', 'consult-meta', 'No messages loaded yet.'));
+      d.append(msgs, el('p', 'consult-note', 'Nothing is booked or confirmed yet. You choose the time; the customer hears nothing until you message them.'));
+      parts.push(d);
+    }
+    box.classList.toggle('open', isOpen); box.replaceChildren(...parts);
     box.hidden = false;
   }
   async function dismiss(phone) {
