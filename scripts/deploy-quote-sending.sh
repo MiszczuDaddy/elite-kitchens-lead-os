@@ -50,6 +50,7 @@
 #   ./scripts/deploy-quote-sending.sh emailattach  View a customer's email attachments from the Emails page (docs/EMAIL_ATTACHMENTS.md): ONE new staff function, getEmailAttachment, that fetches the one file from Gmail when you click View (nothing is stored). Needs the email inbox on (emailin). Nothing is sent. Then run live.
 #   ./scripts/deploy-quote-sending.sh assistantread  The Assistant can see everything (docs/AI.md, 22 Nov 2026): ONE function that already exists, aiChat, gets five more read-only look-up tools (what is in a quote, emails, what happened, the price list, find anything). Nothing is changed or sent; nothing to switch on.
 #   ./scripts/deploy-quote-sending.sh phonecal [on|off]  Your phone calendar on the Calendar screen (docs/PHONE_CALENDAR.md): once a day at midnight Elite OS READS your business Google Calendar (never changes it) and shows it in purple. No argument: deploys the 2 new functions (calendarImport, refreshPhoneCalendar), switched OFF. "on" asks for the calendar's address, tells you how to share it with Elite OS, and switches it on. "off": the kill switch.
+#   ./scripts/deploy-quote-sending.sh overview [on|off]  A read-only business overview page for your ChatGPT agent (docs/BUSINESS_OVERVIEW.md): one staff-free viewer account sees customer first names, stage, project, area, budget, newest quote and next visit. Never messages, phone numbers, addresses or emails. Starts with nobody allowed; "overview on" gives the viewer access, "overview off" removes it. Then run live (the page).
 #   ./scripts/deploy-quote-sending.sh asap       The ⭐ "wants it as soon as possible" (docs/ASAP_STAR.md): leadIntake and updateContact (both exist already). Nothing is sent to anyone. Then run node scripts/mark-asap-leads.js for the existing leads, then "live".
 #   ./scripts/deploy-quote-sending.sh welcome    The welcome switch (docs/WELCOME_SWITCH.md): leadIntake, the receptionist and 4 assistant functions. It changes NO message by itself: the standard welcome goes out until the owner picks the new one in Assistant > Settings. Run it BEFORE "live".
 #   ./scripts/deploy-quote-sending.sh search     The Inbox "All" tab and the search across every customer (docs/INBOX_ALL_AND_SEARCH.md): ONE new read-only function (customerDirectory). Run it BEFORE "live". No existing function is touched; nothing is sent.
@@ -103,6 +104,7 @@ EMAILLIST_FUNCS="emailSweep checkEmail sendEmailReply sendFollowUpEmail sendQuot
 FOLLOWLIST_FUNCS="followUpSweep aiChat aiDecide sendQuoteFollowUp"                                                           # the follow-up list: the new five-minute timer (scheduled, first on purpose: it has no web address) + the Assistant and the quote follow-up that share the new code
 EMAILATTACH_FUNCS="getEmailAttachment"                                                                                  # View an email attachment: the one new staff function (reads the file from Gmail when asked; nothing is stored)
 AIREAD_FUNCS="aiChat"                                                                                                   # the Assistant can see everything: the one function that runs the look-up tools gets five more (read-only)
+OVERVIEW_FUNCS="businessOverview"                                                                                       # the read-only business overview: one new function (made public: it checks the signed-in viewer itself, and nobody is a viewer until "overview on")
 PHONECAL_FUNCS="calendarImport refreshPhoneCalendar"                                                                  # the phone calendar: the midnight check (scheduled) and the Refresh now button (staff only, made public)
 PDFSHARE_FUNCS="quotePdfUrl"                                                                                           # Share PDF: the existing PDF link function can also return the file itself (the screen's Share button asks for it)
 NIGHTHOLD_FUNCS="leadIntake welcomeSweep"                                                                             # no welcome at night: the live lead intake (exists) holds it, the new five-minute sweep sends it from 07:00
@@ -119,7 +121,7 @@ default_of() { case "$1" in WHATSAPP_API_VERSION) echo v21.0 ;; GCAL_SYNC) echo 
 cd "$(dirname "$0")/.."
 . ./scripts/lib-routing.sh
 
-usage() { sed -n '2,63p' "$0" | sed 's/^# *//'; exit 1; }
+usage() { sed -n '2,64p' "$0" | sed 's/^# *//'; exit 1; }
 svc() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
 has() { grep -qE "^$2=" "$1"; }
 value() { { grep -E "^$2=" "$1" || true; } | tail -n 1 | cut -d= -f2- | tr -d '\r'; }
@@ -621,6 +623,41 @@ case "${1:-}" in
         gcloud run services add-iam-policy-binding "$(svc refreshPhoneCalendar)" --region "$REGION" --project "$PROJECT" --member=allUsers --role=roles/run.invoker --quiet >/dev/null && echo "   public: refreshPhoneCalendar"
         check_reachable "refreshPhoneCalendar"
         echo "Done. Next: $0 live (the screen), then $0 phonecal on. To go back: firebase functions:delete $PHONECAL_FUNCS --region $REGION --project $PROJECT"
+        ;;
+      *) usage ;;
+    esac
+    ;;
+  overview)
+    [ -f functions/lib/businessOverview.js ] || { echo "This checkout has no business overview code. Update it first: git fetch origin && git checkout <the branch Claude named> && git pull"; exit 1; }
+    [ -f "$ENVF" ] || { echo "Missing $ENVF. Stop here."; exit 1; }
+    case "${2:-}" in
+      on|off)
+        check_routing $OVERVIEW_FUNCS
+        [ -n "$(serving_revision businessoverview)" ] || { echo "Deploy the overview function first: $0 overview"; exit 1; }
+        if [ "$2" = on ]; then
+          echo "The viewer is a SEPARATE Google account (not one of your staff logins). It must have signed in once at https://$PROJECT.web.app/business-overview.html (the page says it is not approved yet, that is expected)."
+          echo "Then find its User UID: Firebase console > Authentication > Users > the viewer's row > the User UID column."
+          read -r -p "The viewer's User UID: " uid
+          printf '%s' "$uid" | grep -qE '^[A-Za-z0-9]{20,40}$' || { echo "That does not look like a User UID (20 to 40 letters and numbers). Stop here."; exit 1; }
+          echo "That account will be able to READ, through the overview page only: customer first names, stage, project, area, budget, newest quote (number, status, total), next visit, and quote and booking lists. Never messages, phone numbers, addresses, emails or notes. It can change nothing."
+          confirm "Give that account read-only access to the overview?"
+          setting "$ENVF" OVERVIEW_VIEWER_UID "$uid"
+        else confirm "Switch the overview off? (nobody can open it until you run overview on again)"; setting "$ENVF" OVERVIEW_VIEWER_UID ""; fi
+        install; save_revisions $OVERVIEW_FUNCS; deploy_functions $OVERVIEW_FUNCS
+        echo "The overview is $2. Switch it off any time: $0 overview off  (to cut the account off at once, also disable it in Firebase console > Authentication)."
+        ;;
+      "")
+        check_settings; check_access; check_routing $OVERVIEW_FUNCS
+        has "$ENVF" OVERVIEW_VIEWER_UID || setting "$ENVF" OVERVIEW_VIEWER_UID ""
+        echo "Function: $OVERVIEW_FUNCS (new). It checks the signed-in viewer itself and READS only. Nobody is a viewer yet (OVERVIEW_VIEWER_UID is empty): it answers 'not approved' to everyone until you run: $0 overview on"
+        confirm "Deploy the business overview function (nobody allowed yet) to the LIVE project?"
+        install; deploy_functions $OVERVIEW_FUNCS                                      # a new function: there is no earlier revision to save
+        echo "==> making the new function reachable (it checks the signed-in viewer itself)"
+        for f in $OVERVIEW_FUNCS; do
+          gcloud run services add-iam-policy-binding "$(svc "$f")" --region "$REGION" --project "$PROJECT" --member=allUsers --role=roles/run.invoker --quiet >/dev/null && echo "   public: $f"
+        done
+        check_reachable "$OVERVIEW_FUNCS"
+        echo "Done. Next: $0 live (the page /business-overview.html), then $0 overview on. To go back: firebase functions:delete $OVERVIEW_FUNCS --region $REGION --project $PROJECT"
         ;;
       *) usage ;;
     esac
