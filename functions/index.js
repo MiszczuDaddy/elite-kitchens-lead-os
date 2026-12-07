@@ -1,5 +1,5 @@
 // Cloud Functions entry point. Secrets come from Firebase Secret Manager; nothing is exposed to the browser.
-const { onRequest, onCall } = require('firebase-functions/v2/https');
+const { onRequest, onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret, defineString } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
@@ -21,6 +21,7 @@ const APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
 const VERIFY_TOKEN = defineSecret('WHATSAPP_VERIFY_TOKEN');
 const PHONE_ID = defineString('WHATSAPP_PHONE_NUMBER_ID');
 const ALLOWED_EMAILS = defineString('ALLOWED_EMAILS');            // comma-separated Google accounts
+const OVERVIEW_VIEWER_UID = defineString('OVERVIEW_VIEWER_UID', { default: '' });
 const TEMPLATE = defineString('WHATSAPP_TEMPLATE_NAME', { default: 'elite_kitchens_new_lead' });
 const LANG = defineString('WHATSAPP_TEMPLATE_LANG', { default: 'en' });
 const API_VERSION = defineString('WHATSAPP_API_VERSION', { default: 'v21.0' });
@@ -51,6 +52,21 @@ exports.webhook = onRequest({ secrets: SECRETS, timeoutSeconds: 90, memory: '512
 });
 
 exports.claimAccess = onCall({ secrets: SECRETS }, (req) => h.claimAccess(req.auth, deps(), req.data));
+// Separate logged-in viewer, with no staff claim, no writes and no provider secrets.
+exports.businessOverview = onCall({ maxInstances: 1 }, async (req) => {
+  const overview = require('./lib/businessOverview');
+  const deny = () => new HttpsError('permission-denied', 'This Google account is not an Elite OS overview viewer.');
+  if (!overview.canView(req.auth, OVERVIEW_VIEWER_UID.value().trim(), ALLOWED_EMAILS.value())) throw deny();
+  // Check revocation on every load. A Firebase ID token can otherwise outlive a disable/revoke action.
+  let viewer;
+  try {
+    viewer = await getAuth().getUser(req.auth.uid);
+  } catch {
+    throw deny();
+  }
+  if (!overview.isActiveViewer(viewer, req.auth.token)) throw deny();
+  return overview.snapshot(getFirestore());
+});
 exports.startConversation = onCall({ secrets: SECRETS }, (req) => h.startConversation(req.auth, req.data, deps()));
 exports.markRead = onCall({ secrets: SECRETS }, (req) => h.markRead(req.auth, req.data, deps()));
 exports.setConversationStatus = onCall({}, (req) => h.setConversationStatus(req.auth, req.data, {

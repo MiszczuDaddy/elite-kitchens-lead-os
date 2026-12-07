@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Business overview · Elite OS</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; background: #f7f7f5; color: #242424; margin: auto; max-width: 70rem; padding: 1.25rem; }
+    header, section { background: white; padding: 1rem 1.25rem; margin-bottom: 1rem; border: 1px solid #deded8; border-radius: .6rem; }
+    h1, h2 { margin: 0 0 .45rem; line-height: 1.2; }
+    button { font: inherit; margin: .25rem .4rem .25rem 0; padding: .35rem .7rem; }
+    table { text-align: left; width: 100%; border-collapse: collapse; }
+    td, th { padding: .4rem; border-bottom: 1px solid #deded8; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Elite OS business overview</h1>
+    <p>Read only. No messages, customer contact details or edits.</p>
+    <button id="sign-in" type="button" hidden>Sign in with Google</button>
+    <button id="refresh" type="button" hidden>Refresh from Elite OS</button>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+    <p id="status" role="status">Checking sign-in…</p>
+  </header>
+  <main id="overview" hidden></main>
+  <script src="/__/firebase/10.14.1/firebase-app-compat.js"></script>
+  <script src="/__/firebase/10.14.1/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/10.14.1/firebase-functions-compat.js"></script>
+  <script src="/__/firebase/init.js"></script>
+  <script src="/business-overview.js"></script>
+</body>
+</html>
