@@ -236,6 +236,27 @@ const LONG_AWAY = /\b(?:weeks|months?|a while|for a bit|until|till|til|after (?:
 const REFUSE_MOVE = /\b(?:(?:do ?n[o']?t|do not|no|not)\s+(?:want|need|looking for)\s+(?:a(?:nother|ny)?\s+(?:other\s+|new\s+|different\s+)?(?:date|day|time|visit|appointment)|to (?:re-?book|re-?schedule|move it|rearrange))|no (?:other|new|alternative|different) (?:date|day|time)|(?:another|other|a different) (?:company|crowd|firm|supplier|kitchen (?:company|supplier|fitter))|someone else|(?:gone|went|going|decided to go) with|no longer (?:need|want|interested|going ahead)|not (?:going ahead|interested any ?more)|changed (?:my|our) minds?)\b/i;
 // "stop messaging me": a person decides (and records it); nothing more is sent by the receptionist
 const STOP = /\b(?:stop (?:messaging|texting|contacting|sending)|unsubscribe|don'?t (?:message|text|contact) me|do not (?:message|text|contact) me|leave me alone|remove (?:me|my number))\b/i;
+// Not a real lead (13 Dec 2026, a customer answered our welcome with "I do not have any kitchen at all." and was told "Lovely, a new kitchen sounds great. Would you like us to call out...": the project in
+// that line comes from the lead form, not from what she said). A customer who says they have no kitchen or no house, that they never enquired, or that this is the wrong number gets NOTHING from the
+// receptionist and a person takes over at once, with the reason shown. Read from the customer's own words, never from the model's labels. It is deliberately narrow, to a possession verb ("do not have",
+// "don't own", "have no") and the thing ENDING the clause: "not a full kitchen, just a utility room", "we don't have a kitchen island" and "no time on Tuesday" are not caught. When it does catch a real
+// customer ("we don't have a kitchen yet, it is a new build") a person reads it, which is the safe way to be wrong.
+const NOUN = String.raw`(?:kitchens?|houses?|homes?|propert(?:y|ies)|apartments?|flats?)`;
+const CLAUSE_END = String.raw`(?:\s+(?:at\s+all|yet|now|any\s?more|currently|right\s+now|at\s+the\s+moment))*\s*(?:[.,!?;\n]|$|\s+(?:and|so|but|or|as|because|since|i|we)\b)`;
+const NO_KITCHEN_OR_HOUSE = [
+  new RegExp(String.raw`\b(?:do\s*not|do\s*n['’]?t|did\s*not|didn['’]?t|have\s*not|haven['’]?t|never)\s+(?:currently\s+|actually\s+|really\s+|even\s+)?(?:have|has|own|got|live\s+in|rent)\s+(?:(?:a|an|any|my|my\s+own|the|one|own)\s+)*${NOUN}${CLAUSE_END}`, 'i'),
+  new RegExp(String.raw`\b(?:i|we)(?:\s+have|\s+got|['’]ve(?:\s+got)?)\s+no\s+(?:own\s+)?${NOUN}${CLAUSE_END}`, 'i'),
+  new RegExp(String.raw`(?:^|[.!?\n]\s*)no\s+(?:own\s+)?${NOUN}${CLAUSE_END}`, 'i'),
+];
+const NOT_ENQUIRED = /\b(?:i|we)\s+(?:did\s*not|didn['’]?t|never|have\s*not|haven['’]?t)\s+(?:even\s+|actually\s+|ever\s+|really\s+)?(?:enquir\w*|inquir\w*|ask(?:ed)?\s+for|request(?:ed)?|appl(?:y|ied)|fill(?:ed)?\s+(?:in|out)|sign(?:ed)?\s+up|submit\w*|contact(?:ed)?\s+(?:you|u|elite|your)|message(?:d)?\s+(?:you|u)|(?:make|made|send|sent|leave|left)\s+(?:an?\s+|any\s+)?(?:enquiry|inquiry|request|form|details))/i;
+const WRONG_NUMBER = /\bwrong\s+(?:number|person|contact|guy|lady|man|woman)\b/i;
+function notALead(text) {
+  const t = String(text || '');
+  if (NO_KITCHEN_OR_HOUSE.some((r) => r.test(t))) return 'says they have no kitchen or house: may not be a real lead';
+  if (NOT_ENQUIRED.test(t)) return 'says they did not enquire: may not be a real lead';
+  if (WRONG_NUMBER.test(t)) return 'says wrong number or wrong person: please review';
+  return '';
+}
 // a request for ANOTHER customer's details (Astra F7 A096): a clear refusal, never "Good question, I'll check with the team"
 const PRIVACY = /\b(?:another|other|previous|last|a different|someone else'?s?)\s+(?:customer|client|person|household)s?'?\b[^.?!]{0,40}\b(?:address|number|phone|details|name|email|eircode|contact)\b|\b(?:address|number|phone|details|eircode|contact details)\b[^.?!]{0,30}\b(?:of|for)\s+(?:another|other|previous|the last|a)\s+(?:customer|client)s?\b/i;
 // the model's "what is still open" says nothing but the visit and its day ("visit availability this Saturday"), so there is no "rest" to check (re-run N29); "weekend working", "samples" are real questions
@@ -322,6 +343,8 @@ function planCore({ decision, consult, messages, booked, nowMs, natural = false,
   // who is upset and says "cancel" gets the complaint line and a person, not the sales question "do you want to move it?"; one who asks for a person is not asked about days. Order: asked-if-AI, complaint, the
   // special cases (person, language, area, declined job), a booking change, then everything else.
   // A complaint (the automatic receptionist only): the owner's one line, then a person takes over at once and the receptionist stops (PAUSE_STEPS). Nothing is answered, offered, asked or promised.
+  // A customer who says they have no kitchen or house, never enquired, or that it is the wrong number: nothing is acknowledged, offered or asked, and a person takes over (see notALead).
+  if (natural && !booked) { const why = notALead(words); if (why) return person(why); }
   if (natural && d.intent === 'complaint') return { step: 'complaint', reply: (kn && kn.lines.complaint) || LINES.complaint, handover: { needed: true, reason: 'complaint: upset customer' }, preference: null, ...(kn ? { kn: { state: 'special', special: 'complaint', blocked: [], topics: [] } } : {}) };
   if (kn && natural) {
     const special = { wants_person: ['human', kn.lines.human, 'asked for a person'], outside_area: ['outside_area', kn.lines.outside_area, 'outside the areas we cover: please review'], declined_job: ['declined_job', kn.lines.declined_job, 'a job we usually decline: please review'], other_language: ['other_language', kn.lines.other_language, 'message not in English'] }[d.special];
@@ -526,4 +549,4 @@ function plan(args) {
   if (args && args.natural && !args.booked && r && PASS_ON_STEPS.has(r.step) && r.reply && !r.reply.includes(LINES.see_our_work)) return { ...r, reply: r.reply + '\n' + LINES.see_our_work };
   return r;
 }
-module.exports = { STOP, SEND_STEPS, PAUSE_STEPS, LINES, MAX_ASKS, WEEKDAYS, WEEKS, STATUSES, ACKS, THINKING, INTEREST, NEXT_STEP, cleanPreference, heard, reasonable, describe, noteOf, weekOf, asksSoFar, opener, acknowledgement, ackLine, firstName, latestMessages, latestBurst, asksIfAi, ASKS_VISIT, plan, advance };
+module.exports = { STOP, notALead, SEND_STEPS, PAUSE_STEPS, LINES, MAX_ASKS, WEEKDAYS, WEEKS, STATUSES, ACKS, THINKING, INTEREST, NEXT_STEP, cleanPreference, heard, reasonable, describe, noteOf, weekOf, asksSoFar, opener, acknowledgement, ackLine, firstName, latestMessages, latestBurst, asksIfAi, ASKS_VISIT, plan, advance };

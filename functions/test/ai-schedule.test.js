@@ -217,3 +217,45 @@ test('the opener and the acknowledgement: short, safe, no question, nothing abou
   assert.equal(S.acknowledgement('Thanks for the details, Aoife.'), 'Thanks for the details, Aoife.'); assert.equal(S.acknowledgement('Lovely, a whole downstairs renovation in Swords sounds like a great project.').length > 0, true);
   for (const bad of ['Is that right?', 'It will cost 5000.', 'We can come tomorrow.', 'Tuesday works for us.', 'Hi, I am a bot.', 'See www.example.com for ideas.', 'Booked for you.', 'Free quote for you.', 'x'.repeat(120), '']) assert.equal(S.acknowledgement(bad), '', bad);
 });
+
+// 13 Dec 2026, a real chat: the customer answered our welcome with "I do not have any kitchen at all." and the receptionist said "Lovely, a new kitchen sounds great. Would you like us to call out and have a
+// look at your space?" (the project in that line is from the lead form). A customer who says they have no kitchen or house, never enquired, or that it is the wrong number gets nothing from the receptionist
+// and a person takes over at once, with the reason shown. The rule is narrow on purpose: ordinary sentences with the same words in them are not caught.
+const WELCOME = { direction: 'out', type: 'template', body: '[template: welcoming_message_v_2_] Hi Anne, thanks for your enquiry with Elite Kitchens. We\'ve received your details and would be happy to help with your new kitchen.\n\nWould you like us to arrange a free home consultation to go through your ideas?' };
+const ANNE = { name: 'Anne O Mahony', projectType: 'Kitchen' };
+test('NOT A LEAD: "I do not have any kitchen at all." is not answered with "a new kitchen sounds great" or a visit offer; a person takes over', () => {
+  const p = S.plan({ decision: D({ intent: 'new_enquiry', ack: 'project', visit: 'none' }), consult: null, booked: false, nowMs: TUE, natural: true, who: ANNE,
+    messages: [WELCOME, inn('I do not have any kitchen at all .')] });
+  assert.equal(p.step, 'none'); assert.equal(p.reply, null, 'nothing is said to her');
+  assert.equal(p.handover && p.handover.needed, true); assert.match(p.handover.reason, /no kitchen or house.*may not be a real lead/);
+  assert.ok(p.handover.reason.length <= 80, 'the reason fits the 80 characters the screen shows');
+  // her second message, in the same chat, also ends in a person (never a reply)
+  const q = S.plan({ decision: D({ intent: 'other' }), consult: null, booked: false, nowMs: TUE, natural: true, who: ANNE,
+    messages: [WELCOME, inn('I do not have any kitchen at all .'), out('Lovely, a new kitchen sounds great. Would you like us to call out and have a look at your space?'), inn('I do not have any house')] });
+  assert.equal(q.reply, null); assert.equal(q.handover.needed, true); assert.match(q.handover.reason, /no kitchen or house/);
+  // the same chat WITHOUT those words keeps the usual flow: the project line and the offer
+  const ok = S.plan({ decision: D({ intent: 'new_enquiry', ack: 'project', visit: 'none' }), consult: null, booked: false, nowMs: TUE, natural: true, who: ANNE,
+    messages: [WELCOME, inn('Hi, I want a new kitchen, shaker style')] });
+  assert.equal(offersVisit(ok.reply), true); assert.match(ok.reply, /Lovely, a new kitchen sounds great/); assert.equal(ok.handover, null);
+});
+
+test('NOT A LEAD: no kitchen or house, never enquired, wrong number: all hand over in silence; the staff flow (a person reads the draft) and booked customers are left alone', () => {
+  for (const [text, why] of [
+    ['I do not have any house', /no kitchen or house/], ['I don\'t have a kitchen', /no kitchen or house/], ['I have no kitchen', /no kitchen or house/], ['No house.', /no kitchen or house/], ['we dont own a home', /no kitchen or house/],
+    ['I didn\'t enquire about anything', /did not enquire/], ['I never asked for this', /did not enquire/], ['I did not fill in any form', /did not enquire/],
+    ['wrong number', /wrong number or wrong person/], ['Sorry, you have the wrong person', /wrong number or wrong person/],
+  ]) {
+    const p = S.plan({ decision: D({ intent: 'new_enquiry', ack: 'project' }), consult: null, booked: false, nowMs: TUE, natural: true, who: ANNE, messages: [WELCOME, inn(text)] });
+    assert.equal(p.reply, null, text); assert.equal(p.handover && p.handover.needed, true, text); assert.match(p.handover.reason, why, text);
+  }
+  const staff = S.plan({ decision: D({ intent: 'new_enquiry' }), consult: null, booked: false, nowMs: TUE, natural: false, who: ANNE, messages: [WELCOME, inn('I do not have any kitchen at all .')] });
+  assert.doesNotMatch((staff.handover && staff.handover.reason) || '', /may not be a real lead/, 'a person reads a staff draft anyway');
+  const booked = S.plan({ decision: D({ intent: 'other' }), consult: null, booked: true, nowMs: TUE, natural: true, who: ANNE, messages: [WELCOME, inn('I haven\'t got a kitchen yet, still being fitted')] });
+  assert.doesNotMatch((booked.handover && booked.handover.reason) || '', /may not be a real lead/, 'a customer who already has a booking is not treated as not a lead');
+});
+
+test('NOT A LEAD: sentences that merely contain the same words are not caught', () => {
+  for (const text of ['a utility room, not a full kitchen', 'we don\'t have a kitchen island at the moment', 'I don\'t have time on Tuesday, how about Thursday', 'I don\'t have a house number yet',
+    'We have a kitchen and want it replaced', 'We don\'t have a kitchen designer yet', 'I\'m not home until 5', 'I never got a quote for my kitchen', 'Not at home on Tuesday', 'yes please',
+    'I would like a new kitchen', 'no kitchen island needed', 'I do not need a kitchen, only wardrobes']) assert.equal(S.notALead(text), '', text);
+});
