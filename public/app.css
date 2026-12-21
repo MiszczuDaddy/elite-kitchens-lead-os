@@ -291,6 +291,11 @@ legend { font-size: 13px; font-weight: 650; padding: 0; margin-bottom: 12px; }
 .d-phone { margin-bottom: 12px; }
 .d-label { display: block; font-size: 13px; color: var(--muted); }
 .d-phone-val { display: block; font-size: 14px; margin-top: 3px; }
+.d-phone-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 3px; }
+.d-phone-row .d-phone-val { margin-top: 0; min-width: 0; }
+.d-phone-actions { display: flex; gap: 8px; flex: none; }
+.d-phone-actions .btn { padding: 6px 12px; min-height: 36px; }
+.d-phone-actions [hidden] { display: none; }
 .d-meta { color: var(--muted); font-size: 12px; }
 .profile-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 18px max(12px,env(safe-area-inset-bottom)); border-top: 1px solid var(--line); flex: none; min-height: 65px; background: var(--panel); }
 .d-msg { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -595,6 +600,7 @@ legend { font-size: 13px; font-weight: 650; padding: 0; margin-bottom: 12px; }
   .arow { padding: 14px 4px 14px 8px; } .arow-name { font-size: 16px; }
   .arow-menu { opacity: 1; width: 44px; height: 44px; margin: -6px 0 0; }
   .d-appts { margin: 16px 22px 0; }
+  .d-phone-actions .btn { min-height: 44px; min-width: 64px; }
   .profile-shortcuts { padding-left: 22px; padding-right: 22px; }
   .d-appt-actions .linkbtn, .arow-meta .linkbtn { display: inline-flex; align-items: center; min-height: 36px; }
   .dlg select, .dlg textarea { font-size: 16px; }

@@ -394,7 +394,7 @@
     <div class="profile-tabs" role="tablist" aria-label="Customer sections"><button id="tab-details" role="tab" aria-selected="true" aria-controls="panel-details">Details</button><button id="tab-media" role="tab" aria-selected="false" aria-controls="panel-media">Media</button><button id="tab-documents" role="tab" aria-selected="false" aria-controls="panel-documents">Documents</button></div>
     <div class="profile-body" id="profile-body"><section id="panel-details" role="tabpanel" tabindex="0" aria-labelledby="tab-details"><div class="profile-shortcuts" role="group" aria-label="Customer actions"><button id="d-appt-new" type="button" class="btn btn-ghost btn-sm">Book appointment</button><button id="d-quote-new" type="button" class="btn btn-ghost btn-sm">Create quote</button><button id="d-project-new" type="button" class="btn btn-ghost btn-sm">New project</button></div><form id="details-form" class="details-form" autocomplete="off" novalidate>
       <fieldset><legend>Contact</legend>
-      <div class="d-phone"><span class="d-label">Phone</span><span id="d-phone" class="d-phone-val"></span></div>
+      <div class="d-phone"><span class="d-label">Phone</span><div class="d-phone-row"><span id="d-phone" class="d-phone-val"></span><span class="d-phone-actions"><button id="d-phone-copy" type="button" class="btn btn-ghost btn-sm">Copy</button><a id="d-phone-call" class="btn btn-ghost btn-sm" href="#" hidden>Call</a></span></div></div>
       <label>Name<input id="d-name" name="name" maxlength="100"></label>
       <label>Email<input id="d-email" name="email" type="email" maxlength="200" inputmode="email"></label>
       <label>Location<input id="d-location" name="location" maxlength="100" placeholder="e.g. Swords"></label>

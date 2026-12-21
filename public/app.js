@@ -1233,12 +1233,34 @@ function watchContact(id) {
   }, () => {});
 }
 
+// The customer's number, in the form a dialler or another app understands (+353857393860): a Copy button and a Call link (tel:) beside it on the profile. Both read S.selected at the moment they are used.
+const phoneDigits = () => (/^\d{9,15}$/.test(String(S.selected || '')) ? String(S.selected) : '');
+function renderPhoneActions() {
+  const d = phoneDigits(), call = $('d-phone-call'), copy = $('d-phone-copy');
+  if (d) { call.href = 'tel:+' + d; call.hidden = false; } else { call.removeAttribute('href'); call.hidden = true; }
+  copy.disabled = !d; copy.textContent = 'Copy';
+}
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch { /* fall through to the older way */ }
+  const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
+  t.remove(); return ok;
+}
+$('d-phone-copy').addEventListener('click', async () => {
+  const d = phoneDigits(), b = $('d-phone-copy'); if (!d) return;
+  const ok = await copyText('+' + d);
+  b.textContent = ok ? 'Copied' : 'Not copied'; if (!ok) toast('Could not copy. Press and hold the number to copy it.');
+  clearTimeout(b.h); b.h = setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+});
+
 function renderDetails(force) {
   if (!S.selected || !detailsOpen()) return;
   if (S.dirty && !force) return;              // never overwrite what someone is typing
   const c = S.contact || {}, conv = selectedConv() || {};
   const address = LeadAddress.resolve(c);
   $('d-phone').textContent = formatPhone(S.selected);
+  renderPhoneActions();
   for (const k of DETAIL_FIELDS) {
     const v = k === 'name' ? (c.name != null ? c.name : conv.name) : k === 'quoteValue' ? CRM.money(c.quoteValue) : c[k];
     $('d-' + k).value = v || '';
